@@ -1,11 +1,12 @@
 import React from 'react';
 import {AbsoluteFill, interpolate, useCurrentFrame} from 'remotion';
+import {CELL, LIT, PIG, SPRITES} from './pigData';
 
 // ---------- palette ----------
 const BG = '#161311';
 const DOT = '#a8a49e';
-const PIG = '#c8705a';
-const PIG_D = '#a85847';
+const PIG_LIGHT = '#ce745f';
+const PIG_DARK = '#b4634f';
 const PINK = '#e0526a';
 const TILE = '#222120';
 const CREAM = '#fdf5da';
@@ -18,14 +19,18 @@ const rnd = (x: number, y: number) => {
   return ((n ^ (n >> 16)) >>> 0) / 4294967295;
 };
 
-// ---------- 5x7 pixel font ----------
-const FONT: Record<string, string[]> = {
-  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
-  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
-  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
-  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
-  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
-  '5': ['11111', '10000', '10000', '11110', '00001', '10001', '01110'],
+// ---------- marquee glyphs (5x9, traced from the original) ----------
+const GLYPHS: Record<string, string[]> = {
+  F: ['11111', '11000', '10000', '10000', '11110', '11000', '10000', '10000', '10000'],
+  A: ['01110', '11011', '11001', '11001', '11111', '11001', '11001', '11001', '11001'],
+  B: ['11110', '11011', '10001', '10001', '11110', '11011', '10001', '11011', '11110'],
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '10000', '11000', '11111'],
+  E: ['11111', '11000', '10000', '10000', '11110', '11000', '10000', '11000', '11111'],
+  '5': ['11111', '11000', '10000', '10000', '11110', '00011', '00001', '11011', '01110'],
+};
+
+// dot-matrix 5x7 font (NOW SHOWING pill)
+const DOTFONT: Record<string, string[]> = {
   N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
   O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
   W: ['10001', '10001', '10001', '10101', '10101', '10101', '01010'],
@@ -36,51 +41,42 @@ const FONT: Record<string, string[]> = {
   ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
 };
 
-// pixel-block text (for marquee letters)
-const PixelText: React.FC<{
-  text: string;
-  x: number;
-  y: number;
-  px: number;
-  color: string;
-  gap?: number;
-}> = ({text, x, y, px, color, gap = 1}) => {
-  const rects: React.ReactNode[] = [];
-  let cx = 0;
-  for (const ch of text) {
-    const g = FONT[ch] ?? FONT[' '];
-    g.forEach((row, ry) =>
-      row.split('').forEach((c, rx) => {
-        if (c === '1')
-          rects.push(
-            <rect
-              key={`${cx}-${rx}-${ry}`}
-              x={x + (cx + rx) * px}
-              y={y + ry * px}
-              width={px + 0.5}
-              height={px + 0.5}
-              fill={color}
-            />
-          );
-      })
-    );
-    cx += 5 + gap;
-  }
-  return <>{rects}</>;
-};
+const Glyph: React.FC<{ch: string; x: number; y: number; px: number; color: string}> = ({
+  ch,
+  x,
+  y,
+  px,
+  color,
+}) => (
+  <>
+    {(GLYPHS[ch] ?? []).map((row, ry) =>
+      row.split('').map((c, rx) =>
+        c === '1' ? (
+          <rect
+            key={`${rx}-${ry}`}
+            x={x + rx * px}
+            y={y + ry * px}
+            width={px + 0.4}
+            height={px + 0.4}
+            fill={color}
+          />
+        ) : null
+      )
+    )}
+  </>
+);
 
-// dot-matrix text (for NOW SHOWING)
-const DotText: React.FC<{
-  text: string;
-  x: number;
-  y: number;
-  px: number;
-  color: string;
-}> = ({text, x, y, px, color}) => {
+const DotText: React.FC<{text: string; x: number; y: number; px: number; color: string}> = ({
+  text,
+  x,
+  y,
+  px,
+  color,
+}) => {
   const dots: React.ReactNode[] = [];
   let cx = 0;
   for (const ch of text) {
-    const g = FONT[ch] ?? FONT[' '];
+    const g = DOTFONT[ch] ?? DOTFONT[' '];
     g.forEach((row, ry) =>
       row.split('').forEach((c, rx) => {
         if (c === '1')
@@ -101,7 +97,6 @@ const DotText: React.FC<{
 };
 
 // ---------- halftone helpers ----------
-// signed distance to rounded rect border
 const sdRoundRect = (
   px: number,
   py: number,
@@ -202,7 +197,6 @@ const LADDER = {
   botR: [512, 985],
 };
 
-// precompute static dots (module scope — deterministic)
 const signDots = roundRectDots(SIGN.x, SIGN.y, SIGN.w, SIGN.h, SIGN.r, 42, 7, 1);
 const pillDots = roundRectDots(PILL.x, PILL.y, PILL.w, PILL.h, PILL.r, 26, 6, 2);
 
@@ -239,200 +233,72 @@ const rayDots: Dot[] = (() => {
   return d;
 })();
 
-// ---------- pig sprites ----------
-// o = body, d = dark shade, K = black
-const SIDE = [
-  '...oo.........',
-  '..ooooooooo...',
-  '.ooooooooooo..',
-  'oooooooooooo..',
-  'oKoooooooooddd',
-  'oooooooooooddd',
-  '.oooooooooddd.',
-  '..ooooooooddd.',
-  '..oo..oo..dd..',
-  '..oo..oo..dd..',
+// ---------- marquee letters (timing measured from the original) ----------
+const LETTERS: {ch: string; x: number; at: number}[] = [
+  {ch: 'F', x: 312, at: 58},
+  {ch: 'A', x: 376, at: 74},
+  {ch: 'B', x: 442, at: 94},
+  {ch: 'L', x: 506, at: 114},
+  {ch: 'E', x: 570, at: 134},
 ];
-const SIDE2 = [
-  '...oo.........',
-  '..ooooooooo...',
-  '.ooooooooooo..',
-  'oooooooooooo..',
-  'oKoooooooooddd',
-  'oooooooooooddd',
-  '.oooooooooddd.',
-  '..ooooooooddd.',
-  '.oo...oo...dd.',
-  '.oo...oo...dd.',
-];
-const CLIMB = [
-  '..oo....oo..',
-  '.oooooooooo.',
-  '.oooooooooo.',
-  'oooooooooooo',
-  'oooooooooood',
-  '.ooooooooodd',
-  '.ooooooooodd',
-  'oo..o..o..oo',
-  'oo........oo',
-];
-const FRONT = [
-  '.oo......oo.',
-  '.oooooooooo.',
-  'oooooooooooo',
-  'oKooooooooKo',
-  'oooooooooooo',
-  'oooddddddooo',
-  '.oodododooo.',
-  '.oooooooooo.',
-  '.oo..oo..oo.',
-  '.oo..oo..oo.',
-];
-
-const Sprite: React.FC<{grid: string[]; px: number}> = ({grid, px}) => (
-  <>
-    {grid.map((row, y) =>
-      row.split('').map((c, x) => {
-        if (c === '.') return null;
-        const fill = c === 'K' ? '#111' : c === 'd' ? PIG_D : PIG;
-        return (
-          <rect
-            key={`${x}-${y}`}
-            x={x * px}
-            y={y * px}
-            width={px + 0.5}
-            height={px + 0.5}
-            fill={fill}
-          />
-        );
-      })
-    )}
-  </>
-);
-
-// ---------- timeline ----------
-const LETTERS: {ch: string; slot: number; at: number}[] = [
-  {ch: 'F', slot: 0, at: 64},
-  {ch: 'A', slot: 1, at: 72},
-  {ch: 'B', slot: 2, at: 100},
-  {ch: 'L', slot: 3, at: 118},
-  {ch: 'E', slot: 4, at: 136},
-];
-const FIVE_AT = 172; // tilted tile appears
-const FIVE_FIX = 196; // straightens
-const LIGHT = 224; // sign lights up
-
-const TILE_Y = 232;
-const TILE_W = 62;
-const TILE_H = 106;
-const TILE_X0 = 306;
-const tileX = (slot: number) => TILE_X0 + slot * 66;
+const FIVE = {x: 670, at: 156, knockAt: 180, fixAt: 198};
+const GLYPH_PX = 10;
+const GLYPH_Y = 244;
+const TILE_PAD = 8;
+const TILE_Y = GLYPH_Y - 14;
+const TILE_H = 9 * GLYPH_PX + 28;
 
 const Tile: React.FC<{
   ch: string;
   x: number;
   scaleY: number;
   rotate?: number;
-  w?: number;
+  dy?: number;
   bgOpacity?: number;
-}> = ({ch, x, scaleY, rotate = 0, w = TILE_W, bgOpacity = 1}) => (
-  <g
-    transform={`translate(${x + w / 2} ${TILE_Y + TILE_H / 2}) rotate(${rotate}) scale(1 ${scaleY}) translate(${-(x + w / 2)} ${-(TILE_Y + TILE_H / 2)})`}
-  >
-    <rect x={x} y={TILE_Y} width={w} height={TILE_H} rx={3} fill={TILE} opacity={bgOpacity} />
-    <PixelText text={ch} x={x + (w - 50) / 2} y={TILE_Y + 15} px={10} color={PINK} />
-  </g>
-);
+}> = ({ch, x, scaleY, rotate = 0, dy = 0, bgOpacity = 1}) => {
+  const w = 5 * GLYPH_PX + TILE_PAD * 2;
+  const cx = x - TILE_PAD + w / 2;
+  const cy = TILE_Y + TILE_H / 2;
+  return (
+    <g
+      transform={`translate(0 ${dy}) translate(${cx} ${cy}) rotate(${rotate}) scale(1 ${scaleY}) translate(${-cx} ${-cy})`}
+    >
+      <rect
+        x={x - TILE_PAD}
+        y={TILE_Y}
+        width={w}
+        height={TILE_H}
+        rx={3}
+        fill={TILE}
+        opacity={bgOpacity}
+      />
+      <Glyph ch={ch} x={x} y={GLYPH_Y} px={GLYPH_PX} color={PINK} />
+    </g>
+  );
+};
 
 export const Scene: React.FC = () => {
   const f = useCurrentFrame();
+  const lit = LIT[Math.min(f, LIT.length - 1)] ?? 0;
 
-  // ----- pig state machine -----
-  const PX = 17;
-  let pig: React.ReactNode = null;
-  const pigWrap = (
-    x: number,
-    y: number, // feet baseline
-    grid: string[],
-    opts: {flipX?: boolean; rotate?: number; w?: number} = {}
-  ) => {
-    const w = (opts.w ?? grid[0].length) * PX;
-    const h = grid.length * PX;
-    return (
-      <g
-        transform={`translate(${x - w / 2} ${y - h}) ${
-          opts.flipX ? `translate(${w} 0) scale(-1 1)` : ''
-        } ${opts.rotate ? `rotate(${opts.rotate} ${w / 2} ${h})` : ''}`}
-      >
-        <Sprite grid={grid} px={PX} />
-      </g>
-    );
-  };
+  // pig straight from the per-frame extracted data
+  const pigFrame = PIG[Math.min(f, PIG.length - 1)];
 
-  const walkGrid = Math.floor(f / 4) % 2 === 0 ? SIDE : SIDE2;
-  // rear-up rotation before each letter push
-  let rear = 0;
-  for (const t0 of [...LETTERS.map((l) => l.at), FIVE_AT, FIVE_FIX]) {
-    rear += interpolate(f, [t0 - 9, t0 - 3, t0 + 3], [0, -26, 0], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    });
-  }
-
-  if (f < 40) {
-    // walk in from left, facing right
-    const x = interpolate(f, [6, 40], [-140, 470], {
-      extrapolateLeft: 'clamp',
-      extrapolateRight: 'clamp',
-    });
-    if (f >= 4) pig = pigWrap(x, 988, walkGrid, {flipX: true});
-  } else if (f < 58) {
-    // climb ladder (back view)
-    const y = interpolate(f, [40, 58], [988, 540]);
-    const x = interpolate(f, [40, 58], [420, 505]);
-    const bounce = Math.floor(f / 3) % 2 === 0 ? 0 : 5;
-    pig = pigWrap(x, y + bounce, walkGrid, {flipX: true, rotate: 40});
-  } else if (f < 210) {
-    // on platform, facing left, rearing up to push letters
-    pig = pigWrap(520, 540, SIDE, {rotate: rear});
-  } else if (f < 216) {
-    // turn to face camera
-    pig = pigWrap(520, 540, FRONT);
-  } else if (f < 242) {
-    // tumble off to the right
-    const t = interpolate(f, [216, 242], [0, 1]);
-    const x = 520 + 260 * t;
-    const y = 540 + 448 * (t * t);
-    const rot = interpolate(f, [216, 242], [0, 360]);
-    pig = pigWrap(x, y, FRONT, {rotate: rot});
-  } else if (f < 254) {
-    pig = pigWrap(780, 988, FRONT);
-  } else if (f < 284) {
-    // stand side, facing left (like original)
-    pig = pigWrap(780, 988, SIDE);
-  } else if (f < 312) {
-    // walk off right
-    const x = interpolate(f, [284, 310], [780, 1220], {
-      extrapolateRight: 'clamp',
-    });
-    pig = pigWrap(x, 988, walkGrid, {flipX: true});
-  }
-
-  // ----- sign light-up -----
-  const lit = interpolate(f, [LIGHT, LIGHT + 2, LIGHT + 4, LIGHT + 6, LIGHT + 9], [0, 1, 0.5, 1, 1], {
+  // the "5": flips in straight, gets knocked crooked, then straightened
+  const fiveScale = interpolate(f, [FIVE.at, FIVE.at + 4], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-
-  // five tile animation
-  const fiveScale = interpolate(f, [FIVE_AT, FIVE_AT + 5], [0, 1], {
+  const knock = interpolate(f, [FIVE.knockAt, FIVE.knockAt + 6], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  const fiveRot = interpolate(f, [FIVE_FIX - 2, FIVE_FIX + 6], [-16, 0], {
+  const fix = interpolate(f, [FIVE.fixAt, FIVE.fixAt + 6], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
+  const fiveRot = 10 * knock * (1 - fix);
+  const fiveDy = 12 * knock * (1 - fix);
 
   return (
     <AbsoluteFill style={{backgroundColor: BG}}>
@@ -441,7 +307,7 @@ export const Scene: React.FC = () => {
         <Dots dots={rayDots} color={DOT} opacity={0.7} />
         <Dots dots={ladderShadow} color={DOT} />
         <Dots dots={ladderFront} color={DOT} />
-        <Dots dots={signDots} color={lit > 0 ? CREAM : DOT} opacity={lit > 0 ? 0.9 : 0.55} />
+        <Dots dots={signDots} color={lit > 0.5 ? CREAM : DOT} opacity={lit > 0.5 ? 0.9 : 0.55} />
         <Dots dots={pillDots} color={DOT} opacity={0.8} />
 
         {/* lit sign fill + glow */}
@@ -476,31 +342,57 @@ export const Scene: React.FC = () => {
           width={PILL.w - 8}
           height={PILL.h - 8}
           rx={PILL.r}
-          fill={lit > 0 ? '#1c1a17' : BG}
+          fill={lit > 0.5 ? '#1c1a17' : BG}
         />
         <DotText
           text="NOW SHOWING"
           x={PILL.x + 40}
           y={PILL.y + 26}
           px={5.4}
-          color={lit > 0 ? AMBER : '#d8d4cc'}
+          color={lit > 0.5 ? AMBER : '#d8d4cc'}
         />
 
-        {/* letter tiles */}
-        {LETTERS.map(({ch, slot, at}) => {
-          const s = interpolate(f, [at, at + 5], [0, 1], {
+        {/* marquee letters */}
+        {LETTERS.map(({ch, x, at}) => {
+          const s = interpolate(f, [at, at + 4], [0, 1], {
             extrapolateLeft: 'clamp',
             extrapolateRight: 'clamp',
           });
           if (s <= 0) return null;
-          return <Tile key={ch + slot} ch={ch} x={tileX(slot)} scaleY={s} bgOpacity={1 - lit} />;
+          return <Tile key={ch} ch={ch} x={x} scaleY={s} bgOpacity={1 - lit} />;
         })}
         {fiveScale > 0 && (
-          <Tile ch="5" x={tileX(5) + 14} scaleY={fiveScale} rotate={fiveRot} w={66} bgOpacity={1 - lit} />
+          <Tile
+            ch="5"
+            x={FIVE.x}
+            scaleY={fiveScale}
+            rotate={fiveRot}
+            dy={fiveDy}
+            bgOpacity={1 - lit}
+          />
         )}
 
-        {/* pig */}
-        {pig}
+        {/* pig — exact per-frame sprites extracted from the source video */}
+        {pigFrame && (
+          <g transform={`translate(${pigFrame[1] * CELL} ${pigFrame[2] * CELL})`}>
+            {SPRITES[pigFrame[0]].map((row, ry) =>
+              row.split('').map((c, rx) => {
+                if (c === '.') return null;
+                const fill = c === 'K' ? '#1a1512' : c === 'd' ? PIG_DARK : PIG_LIGHT;
+                return (
+                  <rect
+                    key={`${rx}-${ry}`}
+                    x={rx * CELL}
+                    y={ry * CELL}
+                    width={CELL + 0.4}
+                    height={CELL + 0.4}
+                    fill={fill}
+                  />
+                );
+              })
+            )}
+          </g>
+        )}
       </svg>
     </AbsoluteFill>
   );
