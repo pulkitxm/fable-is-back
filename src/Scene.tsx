@@ -1,6 +1,7 @@
 import React from 'react';
 import {AbsoluteFill, interpolate, useCurrentFrame} from 'remotion';
 import {CELL, LIT, PIG, SPRITES} from './pigData';
+import {BIRD, BIRD_CELL, BIRD_SPRITES} from './birdData';
 
 // ---------- palette ----------
 const BG = '#161311';
@@ -370,6 +371,29 @@ export const Scene: React.FC = () => {
             dy={fiveDy}
             bgOpacity={1 - lit}
           />
+        )}
+
+        {/* bird — flies in from the right, perches on the sign corner, flies off */}
+        {BIRD[f] && (
+          <g transform={`translate(${BIRD[f][1] * BIRD_CELL} ${BIRD[f][2] * BIRD_CELL})`}>
+            {BIRD_SPRITES[BIRD[f][0]].map((row, ry) =>
+              row.split('').map((c, rx) => {
+                if (c === '.') return null;
+                const o = c === '1' ? 0.3 : c === '2' ? 0.6 : 0.95;
+                return (
+                  <rect
+                    key={`${rx}-${ry}`}
+                    x={rx * BIRD_CELL}
+                    y={ry * BIRD_CELL}
+                    width={BIRD_CELL + 0.3}
+                    height={BIRD_CELL + 0.3}
+                    fill={DOT}
+                    opacity={o}
+                  />
+                );
+              })
+            )}
+          </g>
         )}
 
         {/* pig — exact per-frame sprites extracted from the source video */}
